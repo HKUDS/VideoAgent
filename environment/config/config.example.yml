@@ -1,3 +1,14 @@
+mode: research
+
+# Light mode uses OPENROUTER_API_KEY. Override individual models as needed.
+models:
+  agent: google/gemini-3.5-flash
+  video_understanding: google/gemini-3.5-flash
+  transcription: openai/whisper-large-v3-turbo
+  speech: google/gemini-2.5-flash-tts
+  voice: Kore
+
+# Research mode
 llm:
   deepseek_api_key: ""
   deepseek_base_url: ""

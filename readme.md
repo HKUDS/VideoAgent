@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/logo_new.png" width="40%" alt="VideoAgent">
+<img src="./assets/logo_new.png" width="30%" alt="VideoAgent">
 
 <!-- # Open Agentic Video Intelligence -->
 <br>
@@ -30,6 +30,10 @@
 </div>
 
 ---
+
+## News
+
+- **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode).
 
 ## 📹 **Demo Video**
 <div>
@@ -246,14 +250,30 @@ We investigate VideoAgent's iterative refinement capabilities by analyzing the i
 
 ## 🚀Quick Start
 
-### 🖥️ **Environment**
+### Light Mode (OpenRouter)
+
+Light Mode supports chat, video Q&A, transcription and narration with one `OPENROUTER_API_KEY` environment variable. It needs no GPU or local model weights. For the original multi-agent editing and remaking workflows, use Research Mode.
+
+Install from this checkout with Python 3.10+ (the mode switch is not in PyPI 0.1.0). Set `OPENROUTER_API_KEY` in your shell before running:
+
+```bash
+python -m pip install -e .
+videoagent run --mode light
+videoagent run --mode light --video clip.mp4 --prompt "Summarize the key scenes."
+```
+
+In a chat, `/video clip.mp4` attaches a video to the next question only. `/transcribe audio.wav` returns text and `/speak Hello` creates a new WAV file. `/clear` clears the conversation and `/exit` quits. Selected files are sent to OpenRouter (MP4/WebM or WAV/MP3/M4A, up to 16 MiB per file).
+
+Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). The flag overrides the workspace for one run. Existing workspaces without a mode default to Research. Switch back with `videoagent run --mode research` in a configured Research workspace.
+
+### Research Mode
 
 ```
 GPU Memory: 8GB  
 OS: Linux, Windows
 ```
 
-### Install from PyPI
+#### Install from PyPI
 
 In a Python 3.10 environment, install the core application and initialize a workspace:
 
@@ -377,7 +397,7 @@ wget https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth
 
 </div>
 
-### 🤖 **LLM Configuration**
+### 🤖 **Research Mode LLM Configuration**
 
 ```bash
 # VideoAgent\environment\config\config.yml
@@ -404,7 +424,7 @@ llm:
 ### 🎯 **Usage**
 
 ```bash
-# From your configured workspace:
+# From a configured Research workspace:
 videoagent run
 # The console will output:
 User Requirement: ...

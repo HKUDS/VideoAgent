@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/logo_new.png" width="40%" alt="VideoAgent">
+<img src="./assets/logo_new.png" width="30%" alt="VideoAgent">
 
 <!-- # Open Agentic Video Intelligence -->
 <br>
@@ -26,6 +26,10 @@
 </div>
 
 ---
+
+## 最新动态
+
+- **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有研究框架完整保留在 [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode)。
 
 ## 🚀 主要功能
 
@@ -148,7 +152,25 @@ graph TB
 ## 🚀 快速入门
 
 
-### 从 PyPI 安装
+### Light Mode（OpenRouter）
+
+Light Mode 支持对话、视频问答、音频转写和旁白合成，无需 GPU 或本地模型权重。原有的多智能体剪辑和视频重制流程保留在 Research Mode。
+
+使用 Python 3.10+ 在当前源码目录安装（PyPI 0.1.0 尚不支持模式切换）。运行前请在终端设置 `OPENROUTER_API_KEY`：
+
+```bash
+python -m pip install -e .
+videoagent run --mode light
+videoagent run --mode light --video clip.mp4 --prompt "总结这段视频的主要场景。"
+```
+
+对话中，`/video clip.mp4` 仅给下一次提问附上视频，`/transcribe audio.wav` 转写音频，`/speak 你好` 生成新的 WAV 文件。`/clear` 清空对话，`/exit` 退出。选中的文件会发送给 OpenRouter（视频支持 MP4、WebM，音频支持 WAV、MP3、M4A，单个文件上限 16 MiB）。
+
+在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。命令行选项只覆盖当次运行。未指定模式的旧工作区默认走 Research；在已配置的 Research 工作区运行 `videoagent run --mode research` 即可切回。
+
+### Research Mode
+
+#### 从 PyPI 安装
 
 在 Python 3.10 环境中安装核心程序，并初始化工作区。
 
@@ -283,7 +305,7 @@ wget https://dl.fbaipublicfiles.com/imagebind/imagebind_huge.pth
 </div>
 
 
-### 🤖 **LLM 配置**
+### 🤖 **Research Mode 的 LLM 配置**
 
 ```bash
 # VideoAgent\environment\config\config.yml 
@@ -310,7 +332,7 @@ llm:
 
 
 ```bash
-# 在配置完成的工作区运行
+# 在已配置的 Research 工作区运行
 videoagent run
 # 控制台将输出：
 User Requirement: ...
