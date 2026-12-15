@@ -57,9 +57,9 @@ class LightModeTests(unittest.TestCase):
             self.assertEqual(cli.main(["run"]), 0)
             research.assert_called_once_with([sys.executable, str(cli.APP / "main.py")])
             self.reply("ok")
-            self.assertEqual(cli.main(["run", "--mode", "light", "--prompt", "test"]), 0)
+            self.assertEqual(cli.main(["run", "--mode", "light", "--harness", "chat", "--prompt", "test"]), 0)
         self.assertEqual(cli.CONFIG.read_text(), original)
-        self.assertEqual(json.loads(self.requests[0].content)["model"], "google/gemini-3.5-flash")
+        self.assertEqual(json.loads(self.requests[0].content)["model"], "~deepseek/deepseek-flash-latest")
 
     def test_workspace_mode_and_explicit_research(self):
         cli.main(["init", "--mode", "light"])
@@ -68,11 +68,11 @@ class LightModeTests(unittest.TestCase):
             self.assertEqual(cli.main(["run", "--mode", "research"]), 7)
         Path("environment/config/graph.txt").unlink()
         self.reply("ok")
-        self.assertEqual(cli.main(["run", "--prompt", "hello"]), 0)
+        self.assertEqual(cli.main(["run", "--harness", "chat", "--prompt", "hello"]), 0)
 
     def test_one_shot_and_interactive_video(self):
         cli.CONFIG.parent.mkdir(parents=True)
-        cli.CONFIG.write_text("mode: light\nmodels: {agent: org/chat, video_understanding: org/video}\n")
+        cli.CONFIG.write_text("mode: light\nharness: chat\nmodels: {agent: org/chat, video_understanding: org/video}\n")
         Path("clip.mp4").write_bytes(b"abc")
         self.reply("First scene")
         self.reply("Next turn")
@@ -99,7 +99,7 @@ class LightModeTests(unittest.TestCase):
             httpx.Response(200, headers={"Content-Type": "audio/wav"}, content=wav),
         ])
         with patch("builtins.input", side_effect=["/transcribe voice sample.wav", "/speak Hello", "/exit"]):
-            self.assertEqual(cli.main(["run", "--mode", "light"]), 0)
+            self.assertEqual(cli.main(["run", "--mode", "light", "--harness", "chat"]), 0)
         stt, tts = self.requests
         self.assertEqual(stt.url.path, "/api/v1/audio/transcriptions")
         self.assertIn(b"openai/whisper-large-v3-turbo", stt.content)
@@ -113,7 +113,7 @@ class LightModeTests(unittest.TestCase):
 
     def test_invalid_inputs_do_not_call_openrouter(self):
         for args in (["--mode", "other"], ["--mode", "research", "--prompt", "x"],
-                     ["--mode", "light", "--video", "file.txt", "--prompt", "x"]):
+                     ["--mode", "light", "--harness", "chat", "--video", "file.txt", "--prompt", "x"]):
             with self.assertRaises(SystemExit):
                 cli.main(["run", *args])
         del os.environ["OPENROUTER_API_KEY"]
@@ -125,7 +125,7 @@ class LightModeTests(unittest.TestCase):
     def test_provider_failure_no_retry_or_response_leak(self):
         self.replies.append(httpx.Response(403, json={"error": {"message": "sensitive response"}}))
         with self.assertRaises(SystemExit) as caught:
-            cli.main(["run", "--mode", "light", "--prompt", "x"])
+            cli.main(["run", "--mode", "light", "--harness", "chat", "--prompt", "x"])
         self.assertEqual(caught.exception.code, 1)
         self.assertEqual(len(self.requests), 1)
         self.assertIn("403", self.err.getvalue())
@@ -136,7 +136,7 @@ class LightModeTests(unittest.TestCase):
         self.replies.append(httpx.Response(200, text="not a chat response"))
         self.reply("Recovered")
         with patch("builtins.input", side_effect=["/video test.webm", "describe", "hi", "/exit"]):
-            self.assertEqual(cli.main(["run", "--mode", "light"]), 0)
+            self.assertEqual(cli.main(["run", "--mode", "light", "--harness", "chat"]), 0)
         self.assertIn("no choices", self.err.getvalue())
         self.assertIn("Recovered", self.out.getvalue())
         self.assertIn(b"data:video/webm", self.requests[0].content)
@@ -147,7 +147,7 @@ class LightModeTests(unittest.TestCase):
         self.reply("Two")
         turns = ["first", "/video unavailable.mp4", "/clear", "second", "/exit"]
         with patch("builtins.input", side_effect=turns):
-            cli.main(["run", "--mode", "light"])
+            cli.main(["run", "--mode", "light", "--harness", "chat"])
         self.assertEqual(len(self.requests), 2)
         self.assertNotIn(b"first", self.requests[-1].content)
 
@@ -161,7 +161,7 @@ class LightModeTests(unittest.TestCase):
     def test_no_research_dependencies_needed(self):
         result = subprocess.run(
             [sys.executable, "-c",
-             "import sys, videoagent_cli; videoagent_cli.main(['run','--mode','light']); "
+             "import sys, videoagent_cli; videoagent_cli.main(['run','--mode','light','--harness','chat']); "
              "assert not {'torch','transformers','environment'}.intersection(sys.modules)"],
             input="/exit\n", capture_output=True, text=True, timeout=30,
         )

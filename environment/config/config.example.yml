@@ -1,9 +1,10 @@
 mode: research
 
 # Light mode uses OPENROUTER_API_KEY. Override individual models as needed.
+harness: pi  # Set to chat for the classic Python-only client.
 models:
-  agent: google/gemini-3.5-flash
-  video_understanding: google/gemini-3.5-flash
+  agent: "~deepseek/deepseek-flash-latest"
+  video_understanding: qwen/qwen3.8-omni-flash
   transcription: openai/whisper-large-v3-turbo
   speech: google/gemini-2.5-flash-tts
   voice: Kore

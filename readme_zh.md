@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2026.12.15]** **Light Mode** 现已默认使用 **[Pi](https://pi.dev/)**。你可以用自然语言描述剪辑需求，预览效果并导出成片，原始素材保持不变。
 - **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有研究框架完整保留在 [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode)。
 
 ## 🚀 主要功能
@@ -154,17 +155,23 @@ graph TB
 
 ### Light Mode（OpenRouter）
 
-Light Mode 支持对话、视频问答、音频转写和旁白合成，无需 GPU 或本地模型权重。原有的多智能体剪辑和视频重制流程保留在 Research Mode。
+Light Mode 默认使用 **[Pi Agent](https://pi.dev/)**。DeepSeek Flash 负责规划剪辑和查看画面，视频与音频片段由独立的多模态模型分析。剪辑先保存到时间轴，再由 FFmpeg 在本地预览和导出，不修改原素材，无需 GPU 或下载模型权重。
 
-使用 Python 3.10+ 在当前源码目录安装（PyPI 0.1.0 尚不支持模式切换）。运行前请在终端设置 `OPENROUTER_API_KEY`：
+请准备 Python 3.10+、Node.js 22.19+、npm、FFmpeg（含 libx264 和 drawtext）和 FFprobe，在当前源码目录安装，并在终端设置 `OPENROUTER_API_KEY`。PyPI 0.1.0 尚不包含 Light Mode。
 
 ```bash
 python -m pip install -e .
+videoagent setup-pi
+cd /path/to/your/video-project
 videoagent run --mode light
 videoagent run --mode light --video clip.mp4 --prompt "总结这段视频的主要场景。"
+videoagent run --mode light --allow-media --prompt "截取 clip.mp4 的前 5 秒，检查预览后导出 cut.mp4。"
+videoagent run --mode light --resume
 ```
 
-对话中，`/video clip.mp4` 仅给下一次提问附上视频，`/transcribe audio.wav` 转写音频，`/speak 你好` 生成新的 WAV 文件。`/clear` 清空对话，`/exit` 退出。选中的文件会发送给 OpenRouter（视频支持 MP4、WebM，音频支持 WAV、MP3、M4A，单个文件上限 16 MiB）。
+建议在独立的项目目录中运行。Pi 可以读写工作区文档，提示词和工具结果会发送给 OpenRouter。`/video clip.mp4` 授权下一次提问分析指定视频；`--allow-media` 允许分析工作区内的素材和预览。会话中使用的画面和文本可能保存在本地。`/tools` 查看工具，`/transcribe audio.wav` 转写语音，`/speak 你好` 合成旁白，`/exit` 退出。
+
+使用 `videoagent run --mode light --harness chat` 可切回原来的纯 Python 对话模式，不依赖 Node.js 和 FFmpeg。
 
 在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。命令行选项只覆盖当次运行。未指定模式的旧工作区默认走 Research；在已配置的 Research 工作区运行 `videoagent run --mode research` 即可切回。
 

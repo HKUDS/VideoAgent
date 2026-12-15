@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2026.12.15]** **Light Mode** now uses **[Pi](https://pi.dev/)** by default. Describe your edits in plain language, preview the result, and export a new video without changing the original footage.
 - **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode).
 
 ## 📹 **Demo Video**
@@ -252,17 +253,23 @@ We investigate VideoAgent's iterative refinement capabilities by analyzing the i
 
 ### Light Mode (OpenRouter)
 
-Light Mode supports chat, video Q&A, transcription and narration with one `OPENROUTER_API_KEY` environment variable. It needs no GPU or local model weights. For the original multi-agent editing and remaking workflows, use Research Mode.
+Light Mode runs a **[Pi agent](https://pi.dev/)** by default. DeepSeek Flash plans edits and inspects frames, while a separate model handles video and audio excerpts. FFmpeg previews and exports edits locally from a non-destructive timeline. No GPU or local model weights are required.
 
-Install from this checkout with Python 3.10+ (the mode switch is not in PyPI 0.1.0). Set `OPENROUTER_API_KEY` in your shell before running:
+Install from this checkout with Python 3.10+, Node.js 22.19+, npm, FFmpeg (with libx264 and drawtext) and FFprobe. Set `OPENROUTER_API_KEY` in your shell. PyPI 0.1.0 does not include Light Mode.
 
 ```bash
 python -m pip install -e .
+videoagent setup-pi
+cd /path/to/your/video-project
 videoagent run --mode light
 videoagent run --mode light --video clip.mp4 --prompt "Summarize the key scenes."
+videoagent run --mode light --allow-media --prompt "Trim clip.mp4 to its first 5 seconds. Preview it, then export cut.mp4."
+videoagent run --mode light --resume
 ```
 
-In a chat, `/video clip.mp4` attaches a video to the next question only. `/transcribe audio.wav` returns text and `/speak Hello` creates a new WAV file. `/clear` clears the conversation and `/exit` quits. Selected files are sent to OpenRouter (MP4/WebM or WAV/MP3/M4A, up to 16 MiB per file).
+Work in a dedicated project directory. Pi can read and edit workspace documents. Prompts and tool results go to OpenRouter. Use `/video clip.mp4` to allow media analysis for the next question, or `--allow-media` for workspace media including previews. Sessions can retain frames and text locally. Use `/tools` to list tools, `/transcribe audio.wav` to transcribe speech, `/speak Hello` for narration and `/exit` to quit.
+
+For the original Python-only chat, run `videoagent run --mode light --harness chat`. This skips Node.js and FFmpeg.
 
 Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). The flag overrides the workspace for one run. Existing workspaces without a mode default to Research. Switch back with `videoagent run --mode research` in a configured Research workspace.
 

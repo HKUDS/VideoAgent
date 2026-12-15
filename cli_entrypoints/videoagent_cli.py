@@ -63,15 +63,23 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="videoagent")
     parser.add_argument("--version", action="version", version=f"VideoAgent {version('videoagent')}")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup-pi", help="Install the pinned Light mode SDK for this user")
     init = commands.add_parser("init", help="Prepare the current directory as a VideoAgent workspace")
     init.add_argument("--mode", choices=MODES, help="Default for a new workspace (default: research)")
     run = commands.add_parser("run", help="Start the VideoAgent conversation")
     run.add_argument("--mode", choices=MODES, help="Override the workspace mode for this run")
-    run.add_argument("--video", type=Path, help="Light: send this local video to OpenRouter with the first question")
+    run.add_argument("--harness", choices=("pi", "chat"), help="Light: Pi agent (default) or classic chat")
+    run.add_argument("--resume", action="store_true", help="Pi: resume the last session in this directory")
+    run.add_argument("--allow-media", action="store_true", help="Pi: allow workspace media analysis via OpenRouter")
+    run.add_argument("--video", type=Path, help="Light: allow analysis of this video with the first question")
     run.add_argument("--prompt", help="Light: ask one question and exit")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "setup-pi":
+            from videoagent_pi import setup
+
+            return setup()
         if args.command == "init":
             init_workspace(Path.cwd(), args.mode)
             return 0
@@ -80,15 +88,23 @@ def main(argv=None) -> int:
         if mode not in MODES:
             parser.error(f"Set mode to research or light in {CONFIG}.")
         if mode == "light":
-            from videoagent_light import run_light
-
             defaults = yaml.safe_load((APP / RESOURCES[CONFIG]).read_bytes())["models"]
             overrides = settings.get("models", {})
             if not isinstance(overrides, dict):
                 parser.error(f"Expected a models mapping in {CONFIG}.")
-            return run_light({**defaults, **overrides}, args.video, args.prompt)
-        if args.video is not None or args.prompt is not None:
-            parser.error("--video and --prompt require --mode light.")
+            models = {key: overrides.get(key, value) for key, value in defaults.items()}
+            harness = args.harness or settings.get("harness", "pi")
+            if harness == "pi":
+                from videoagent_pi import run_pi
+
+                return run_pi(models, args)
+            if harness != "chat" or args.resume or args.allow_media:
+                parser.error("Choose pi or chat. --resume and --allow-media require pi.")
+            from videoagent_light import run_light
+
+            return run_light(models, args.video, args.prompt)
+        if args.video is not None or args.prompt is not None or args.resume or args.allow_media or args.harness:
+            parser.error("Light options require --mode light.")
         missing = [str(path) for path in RESOURCES if path != Path("requirements-runtime.txt") and not path.is_file()]
         if missing:
             parser.exit(1, f"videoagent: missing {', '.join(missing)}. Run 'videoagent init' first.\n")

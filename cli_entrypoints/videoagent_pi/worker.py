@@ -1,0 +1,107 @@
+"""One JSON request per subprocess. Pi owns the conversation, Python owns media I/O."""
+
+import base64
+import json
+import math
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from .workspace import AUDIO, IMAGE, VIDEO, ffmpeg, files, local, probe, source
+
+
+def text(value):
+    return [{"type": "text", "text": value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}]
+
+
+def frames(name, args):
+    path = local(args["path"], IMAGE if name == "view_image" else VIDEO)
+    seek = []
+    description = str(path)
+    filters = "scale='min(960,iw)':-2"
+    if name != "view_image":
+        duration = probe(path)["duration"]
+        if duration <= 0:
+            raise ValueError("No playable video duration.")
+        if name == "view_contact_sheet":
+            step = duration / 9
+            filters = f"fps=1/{step}:start_time=0,scale=320:-2,tile=3x3"
+            description += " grid, row-major sample times in seconds: " + str([round(i * step, 3) for i in range(9)])
+        else:
+            if not 0 <= args["at"] < duration:
+                raise ValueError("Frame timestamp outside video.")
+            seek = ["-ss", str(args["at"])]
+            description += f' at {args["at"]}s'
+    data = ffmpeg(*seek, *source(path), "-vf", filters, "-frames:v", "1", "-f", "image2pipe",
+                  "-vcodec", "mjpeg", "pipe:1")
+    if not data or len(data) > 4 * 1024**2:
+        raise ValueError("Cannot extract a frame at this position.")
+    return [*text(description), {"type": "image", "mimeType": "image/jpeg",
+                                 "data": base64.b64encode(data).decode("ascii")}]
+
+
+def analyze(session, name, args, tmp):
+    if name == "generate_speech":
+        return text({"saved": session.speak(args["text"]).name})
+    video = name == "view_video"
+    path = local(args["path"], VIDEO if video else VIDEO | AUDIO)
+    start = args.get("start", 0)
+    duration = args.get("duration", 30)
+    if not math.isfinite(start) or start < 0 or not 0 < duration <= 30:
+        raise ValueError("Use a non-negative start and duration up to 30 seconds.")
+    common = ["-ss", str(start), *source(path), "-t", str(duration)]
+    if video:
+        output = tmp / "excerpt.mp4"
+        ffmpeg(*common, "-vf", "fps=12,scale='min(iw,768)':-2", "-pix_fmt", "yuv420p", "-c:v", "libx264",
+               "-preset", "veryfast", "-threads", "2", "-crf", "26", "-c:a", "aac", str(output))
+        return text(session.ask(args["question"], output))
+    output = tmp / "excerpt.wav"
+    ffmpeg(*common, "-vn", "-ac", "1", "-ar", "16000", str(output))
+    if name == "transcribe":
+        return text(session.transcribe(output))
+    audio = base64.b64encode(output.read_bytes()).decode("ascii")
+    result = session.client.chat.completions.create(
+        model=session.models["video_understanding"],
+        messages=[{"role": "user", "content": [
+            {"type": "text", "text": args["question"]},
+            {"type": "input_audio", "input_audio": {"data": audio, "format": "wav"}},
+        ]}],
+    )
+    if not result.choices or not result.choices[0].message.content:
+        raise ValueError("No audio analysis returned.")
+    return text(result.choices[0].message.content)
+
+
+def dispatch(name, args):
+    if name in ("list_files", "read_file", "write_file", "edit_file"):
+        return text(files(name, args))
+    if name == "inspect_media":
+        return text(probe(local(args["path"], VIDEO | IMAGE | AUDIO)))
+    if name in ("view_frame", "view_image", "view_contact_sheet"):
+        return frames(name, args)
+    if name in ("view_video", "listen_audio", "transcribe", "generate_speech"):
+        from videoagent_light import APIError, BASE_URL, LightSession, OpenAI, error_message
+
+        with OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=BASE_URL,
+                    timeout=120, max_retries=0) as client, TemporaryDirectory() as tmp:
+            session = LightSession(client, json.loads(os.environ["VA_MODELS"]))
+            try:
+                return analyze(session, name, args, Path(tmp))
+            except APIError as exc:
+                raise ValueError(error_message(exc)) from None
+    if name in ("create_timeline", "read_timeline", "edit_timeline", "preview_timeline", "render_video"):
+        from .timeline import timeline
+
+        return text(timeline(name, args))
+    raise ValueError("Unknown VideoAgent tool.")
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps({"content": dispatch(**json.load(sys.stdin))}))
+    except KeyError as exc:
+        print(json.dumps({"error": f"Missing required field: {exc}. Check the operation parameters."}))
+    except (ValueError, OSError, IndexError, TypeError, subprocess.TimeoutExpired) as exc:
+        print(json.dumps({"error": str(exc)[:900]}))
