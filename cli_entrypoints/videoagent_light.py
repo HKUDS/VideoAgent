@@ -2,6 +2,7 @@
 
 import base64
 import os
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -55,7 +56,13 @@ def transcribe_locally(path: Path, size: str) -> str:
         model = WhisperModel(size, device="auto", compute_type="default")
     except Exception:  # no usable GPU runtime: fall back instead of failing the tool
         model = WhisperModel(size, device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(str(path), vad_filter=True)
+    # Decode with FFmpeg (already required) instead of faster-whisper's PyAV path, which breaks
+    # whenever PyAV changes its open() keywords (e.g. av>=16 dropped metadata_errors).
+    import numpy
+    pcm = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1",
+                          "-ar", "16000", "pipe:1"], capture_output=True, check=True, timeout=600).stdout
+    audio = numpy.frombuffer(pcm, numpy.int16).astype(numpy.float32) / 32768.0
+    segments, _info = model.transcribe(audio, vad_filter=True)
     text = " ".join(segment.text.strip() for segment in segments).strip()
     if not text:
         raise ValueError("No speech found in this excerpt.")

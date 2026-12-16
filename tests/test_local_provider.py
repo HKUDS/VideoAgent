@@ -10,6 +10,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import numpy  # noqa: F401  (loaded once, before tests swap sys.modules)
+
 import videoagent_cli as cli
 import videoagent_light as light
 import videoagent_pi as pi
@@ -128,6 +130,23 @@ class Routing(unittest.TestCase):
         written = next(Path(".local/share/videoagent/pi/sessions").rglob("models.json"))
         self.assertNotIn("ollama\"", written.read_text().replace('"apiKey":"$VA_API_KEY"', ""))
         self.assertEqual(oct(written.stat().st_mode & 0o777), "0o600")
+
+
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs FFmpeg")
+class LocalWhisper(unittest.TestCase):
+    def test_decodes_with_ffmpeg_not_pyav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "tone.wav"
+            ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", "1", str(wav))
+            fake = MagicMock()
+            fake.return_value.transcribe.return_value = ([SimpleNamespace(text=" olá ")], None)
+            with patch.dict("sys.modules", {"faster_whisper": SimpleNamespace(WhisperModel=fake)}):
+                self.assertEqual(light.transcribe_locally(wav, "base"), "olá")
+            audio = fake.return_value.transcribe.call_args.args[0]
+        self.assertEqual(audio.dtype.name, "float32")
+        self.assertAlmostEqual(len(audio), 16000, delta=200)
 
 
 if __name__ == "__main__":
