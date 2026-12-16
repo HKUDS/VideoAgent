@@ -61,6 +61,41 @@ def frames(name, args):
     return [*text(description), image(data)]
 
 
+def provider_options():
+    return json.loads(os.environ.get("VA_PROVIDER") or "{}")
+
+
+def excerpt_frames(path, start, duration, count=8):
+    """Evenly spaced JPEG frames of an excerpt, for endpoints that accept images but not video."""
+    count = max(1, min(count, math.ceil(duration)))
+    filters = f"trim=duration={duration},fps=fps={count}/{duration}:start_time=0,scale='min(768,iw)':-2"
+    with TemporaryDirectory() as frames_dir:
+        ffmpeg("-ss", str(start), "-t", str(duration), *source(path), "-vf", filters,
+               "-frames:v", str(count), str(Path(frames_dir) / "frame-%02d.jpg"))
+        return [p.read_bytes() for p in sorted(Path(frames_dir).glob("frame-*.jpg"))]
+
+
+def ask_frames(session, question, frames_data, start, duration):
+    stamps = [round(start + duration * (i + 0.5) / len(frames_data), 2) for i in range(len(frames_data))]
+    content = [{"type": "text", "text": f"{question}\n\nThese are {len(frames_data)} frames sampled in order "
+                                        f"from the excerpt, at source seconds {stamps}."}]
+    content += [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(d).decode("ascii")}}
+                for d in frames_data]
+    result = session.client.chat.completions.create(
+        model=session.models["video_understanding"], messages=[{"role": "user", "content": content}])
+    if not result.choices or not result.choices[0].message.content:
+        raise ValueError("No video analysis returned.")
+    return result.choices[0].message.content
+
+
+def loudness(wav):
+    """Integrated loudness and level range of an excerpt, from FFmpeg's ebur128 summary."""
+    report = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(wav),
+                             "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, timeout=120).stderr
+    lines = [line.strip() for line in report.splitlines()[-12:] if line.strip().startswith(("I:", "LRA:"))]
+    return "; ".join(lines) or "unavailable"
+
+
 def analyze(session, name, args, tmp):
     if name == "generate_speech":
         return text({"saved": session.speak(args["text"]).name})
@@ -71,6 +106,8 @@ def analyze(session, name, args, tmp):
     if not math.isfinite(start) or start < 0 or not 0 < duration <= 30:
         raise ValueError("Use a non-negative start and duration up to 30 seconds.")
     common = ["-ss", str(start), *source(path), "-t", str(duration)]
+    if video and provider_options().get("video_input") == "frames":
+        return text(ask_frames(session, args["question"], excerpt_frames(path, start, duration), start, duration))
     if video:
         output = tmp / "excerpt.mp4"
         ffmpeg(*common, "-vf", "fps=12,scale='min(iw,768)':-2", "-pix_fmt", "yuv420p", "-c:v", "libx264",
@@ -80,6 +117,14 @@ def analyze(session, name, args, tmp):
     ffmpeg(*common, "-vn", "-ac", "1", "-ar", "16000", str(output))
     if name == "transcribe":
         return text(session.transcribe(output))
+    if provider_options().get("audio_input") is False:
+        # The endpoint cannot hear audio: report what can be measured locally instead of guessing.
+        try:
+            speech = session.transcribe(output)
+        except ValueError as exc:
+            speech = f"(no transcript: {exc})"
+        return text({"note": "This endpoint has no audio understanding; music, mood and sound effects were not analyzed.",
+                     "question": args["question"], "transcript": speech, "loudness": loudness(output)})
     audio = base64.b64encode(output.read_bytes()).decode("ascii")
     result = session.client.chat.completions.create(
         model=session.models["video_understanding"],
@@ -113,7 +158,8 @@ def dispatch(name, args):
     if name in ("view_video", "listen_audio", "transcribe", "generate_speech"):
         from videoagent_light import APIError, BASE_URL, LightSession, OpenAI, error_message
 
-        with OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=BASE_URL,
+        api_key = os.environ.get("VA_API_KEY") or os.environ["OPENROUTER_API_KEY"]
+        with OpenAI(api_key=api_key, base_url=os.environ.get("VA_BASE_URL") or BASE_URL,
                     timeout=120, max_retries=0) as client, TemporaryDirectory() as tmp:
             session = LightSession(client, json.loads(os.environ["VA_MODELS"]))
             try:

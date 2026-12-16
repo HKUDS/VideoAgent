@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, normalize } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,6 +9,9 @@ import { pathToFileURL } from "node:url";
 const env = process.env;
 const models = JSON.parse(env.VA_MODELS);
 const options = JSON.parse(env.VA_OPTIONS);
+// A provider mapping in config.yml replaces OpenRouter with any OpenAI-compatible endpoint (e.g. Ollama).
+const provider = env.VA_PROVIDER && env.VA_PROVIDER !== "{}" ? JSON.parse(env.VA_PROVIDER) : null;
+const endpointName = provider ? (provider.name || provider.base_url) : "OpenRouter";
 const sdk = name => import(pathToFileURL(join(env.VA_PI_DIR, "node_modules", "@earendil-works", name, "dist/index.js")));
 const { obj, opt, arr, str, num, int, bool, oneOf } = await sdk("pi-schema");
 const { createAgentSession, SessionManager, SettingsManager, ModelRuntime, DefaultResourceLoader } =
@@ -62,7 +65,7 @@ function execute(name, args, signal) {
   }
   const childEnv = { ...env };
   delete childEnv.VA_OPTIONS;
-  if (!remote.has(name)) delete childEnv.OPENROUTER_API_KEY;
+  if (!remote.has(name)) { delete childEnv.OPENROUTER_API_KEY; delete childEnv.VA_API_KEY; }
   return new Promise((resolve, reject) => {
     const child = spawn(env.VA_PYTHON, ["-I", "-B", "-m", "videoagent_pi.worker"], {
       stdio: ["pipe", "pipe", "inherit"], env: childEnv, signal, timeout: 330000,
@@ -105,9 +108,21 @@ async function start() {
   const agentDir = join(homedir(), ".local", "share", "videoagent", "pi");
   const dir = join(agentDir, "sessions", createHash("sha256").update(cwd).digest("hex"));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const modelRuntime = await ModelRuntime.create({ modelsPath: null, authPath: join(agentDir, "auth.json") });
-  const model = modelRuntime.getModel("openrouter", models.agent);
-  if (!model) throw new Error("Unknown OpenRouter models.agent in the Pi catalog: " + models.agent);
+  let modelsPath = null;
+  if (provider) {
+    // Pi reads custom OpenAI-compatible endpoints from a models.json; the key stays in the environment.
+    const agentModel = { id: models.agent, input: provider.agent_images === false ? ["text"] : ["text", "image"] };
+    if (provider.context_window) agentModel.contextWindow = provider.context_window;
+    if (provider.max_tokens) agentModel.maxTokens = provider.max_tokens;
+    if (provider.request_params) agentModel.samplingParams = provider.request_params;
+    modelsPath = join(dir, "models.json");
+    writeFileSync(modelsPath, JSON.stringify({ providers: { videoagent: {
+      baseUrl: env.VA_BASE_URL, api: "openai-completions", apiKey: "$VA_API_KEY", models: [agentModel],
+    } } }), { mode: 0o600 });
+  }
+  const modelRuntime = await ModelRuntime.create({ modelsPath, authPath: join(agentDir, "auth.json") });
+  const model = modelRuntime.getModel(provider ? "videoagent" : "openrouter", models.agent);
+  if (!model) throw new Error("Unknown models.agent for " + endpointName + ": " + models.agent);
   const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
   const resourceLoader = new DefaultResourceLoader({
     cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true,
@@ -154,7 +169,7 @@ async function main() {
       if (turns >= 16 && last?.stopReason !== "stop") throw new Error("Stopped at the 16-turn limit. Review the timeline before continuing.");
       if (last?.stopReason === "error" || last?.stopReason === "aborted") {
         const status = last.errorMessage?.match(/\b[45]\d\d\b/)?.[0];
-        throw new Error("OpenRouter request failed" + (status ? " (" + status + ")" : "") + ". Check key, model and credits.");
+        throw new Error(endpointName + " request failed" + (status ? " (" + status + ")" : "") + ". Check key, model and credits.");
       }
     } finally {
       attachment = null;
@@ -162,7 +177,7 @@ async function main() {
   }
   try {
     if (options.prompt !== null) return await ask(options.prompt);
-    const help = "Light mode | Pi | OpenRouter | " + models.agent + "\n/video PATH  /transcribe PATH  /speak TEXT  /tools  /help  /exit";
+    const help = "Light mode | Pi | " + endpointName + " | " + models.agent + "\n/video PATH  /transcribe PATH  /speak TEXT  /tools  /help  /exit";
     console.log(help);
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     rl.prompt();
