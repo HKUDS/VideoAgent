@@ -48,9 +48,17 @@ def frames(name, args):
         if duration <= 0:
             raise ValueError("No playable video duration.")
         if name == "view_contact_sheet":
-            step = duration / 9
-            filters = f"fps=1/{step}:start_time=0,scale=320:-2,tile=3x3"
-            description += " grid, row-major sample times in seconds: " + str([round(i * step, 3) for i in range(9)])
+            # Seek to each sample instead of decoding the whole file through an fps filter,
+            # which exceeds the FFmpeg timeout on long videos (a 25-minute 1080p vlog took >90s).
+            times = [round(i * duration / 9, 3) for i in range(9)]
+            inputs = [arg for at in times for arg in ("-ss", str(at), *source(path))]
+            cells = ";".join(f"[{i}:v:0]scale=320:180:force_original_aspect_ratio=decrease,"
+                             f"pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[c{i}]" for i in range(9))
+            layout = "|".join(f"{x * 320}_{y * 180}" for y in range(3) for x in range(3))
+            graph = cells + ";" + "".join(f"[c{i}]" for i in range(9)) + f"xstack=inputs=9:layout={layout}"
+            data = ffmpeg(*inputs, "-filter_complex", graph, "-frames:v", "1", "-f", "image2pipe",
+                          "-vcodec", "mjpeg", "pipe:1")
+            return [*text(f"{path} grid, row-major sample times in seconds: {times}"), image(data)]
         else:
             if not 0 <= args["at"] < duration:
                 raise ValueError("Frame timestamp outside video.")
