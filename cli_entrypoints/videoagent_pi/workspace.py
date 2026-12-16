@@ -89,7 +89,7 @@ def source(path):
 
 def probe(path):
     data = json.loads(run(["ffprobe", "-v", "error", "-show_entries",
-                           "format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate",
+                           "format=duration,size:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,duration",
                            "-of", "json", *source(path)]))
     streams = data.get("streams", [])
     video = next((s for s in streams if s["codec_type"] == "video"), None)

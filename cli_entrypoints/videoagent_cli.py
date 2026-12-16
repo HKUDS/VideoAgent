@@ -64,6 +64,12 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="version", version=f"VideoAgent {version('videoagent')}")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup-pi", help="Install the pinned Light mode SDK for this user")
+    scenes = commands.add_parser("scenes", help="List shot boundaries locally without an API key")
+    scenes.add_argument("path", help="Video path relative to the workspace")
+    scenes.add_argument("--threshold", type=float, default=10, help="Cut sensitivity: lower detects more cuts")
+    scenes.add_argument("--min-duration", type=float, default=1, help="Minimum shot duration in seconds")
+    scenes.add_argument("--offset", type=int, default=0, help="Number of shots to skip")
+    scenes.add_argument("--limit", type=int, default=20, help="Shots per page (1-100)")
     init = commands.add_parser("init", help="Prepare the current directory as a VideoAgent workspace")
     init.add_argument("--mode", choices=MODES, help="Default for a new workspace (default: research)")
     run = commands.add_parser("run", help="Start the VideoAgent conversation")
@@ -76,6 +82,18 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "scenes":
+            from videoagent_pi.scenes import detect_scenes
+
+            result = detect_scenes(args.path, args.threshold, args.min_duration, args.offset, args.limit)
+            status = "cached" if result["cached"] else "scanned"
+            print(f'{result["path"]}: {result["total"]} shots, {result["duration"]:.3f}s ({status})')
+            print(f'{"Shot":>5}  {"Start (s)":>11}  {"End (s)":>11}  Scene ID')
+            for shot in result["scenes"]:
+                print(f'{shot["number"]:5}  {shot["start"]:11.3f}  {shot["end"]:11.3f}  {shot["scene_id"]}')
+            if result["next_offset"] is not None:
+                print(f'Next page: --offset {result["next_offset"]}')
+            return 0
         if args.command == "setup-pi":
             from videoagent_pi import setup
 

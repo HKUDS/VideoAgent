@@ -16,6 +16,28 @@ def text(value):
     return [{"type": "text", "text": value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}]
 
 
+def image(data):
+    if not data or len(data) > 4 * 1024**2:
+        raise ValueError("Cannot extract a frame at this position.")
+    return {"type": "image", "mimeType": "image/jpeg", "data": base64.b64encode(data).decode("ascii")}
+
+
+def scene_frames(scene):
+    window = scene["window"]
+    duration = window["end"] - window["start"]
+    # Trim before resampling: an individual seek near a cut can land in the next shot.
+    count = 3 if duration >= 1 else 1
+    filters = f"trim=duration={duration},fps=fps={count}/{duration}:start_time=0,scale='min(640,iw)':-2"
+    with TemporaryDirectory() as tmp:
+        ffmpeg("-ss", str(window["start"]), "-t", str(duration), "-threads", "2",
+               *source(local(scene["path"], VIDEO)), "-vf", filters, "-frames:v", str(count),
+               "-threads", "2", str(Path(tmp) / "frame-%d.jpg"))
+        samples = [image(path.read_bytes()) for path in sorted(Path(tmp).glob("frame-*.jpg"))]
+    if not samples:
+        raise ValueError("No frames available in this window.")
+    return samples
+
+
 def frames(name, args):
     path = local(args["path"], IMAGE if name == "view_image" else VIDEO)
     seek = []
@@ -36,10 +58,7 @@ def frames(name, args):
             description += f' at {args["at"]}s'
     data = ffmpeg(*seek, *source(path), "-vf", filters, "-frames:v", "1", "-f", "image2pipe",
                   "-vcodec", "mjpeg", "pipe:1")
-    if not data or len(data) > 4 * 1024**2:
-        raise ValueError("Cannot extract a frame at this position.")
-    return [*text(description), {"type": "image", "mimeType": "image/jpeg",
-                                 "data": base64.b64encode(data).decode("ascii")}]
+    return [*text(description), image(data)]
 
 
 def analyze(session, name, args, tmp):
@@ -79,6 +98,16 @@ def dispatch(name, args):
         return text(files(name, args))
     if name == "inspect_media":
         return text(probe(local(args["path"], VIDEO | IMAGE | AUDIO)))
+    if name in ("detect_scenes", "get_scene"):
+        from .scenes import detect_scenes, get_scene
+
+        if name == "detect_scenes":
+            return text(detect_scenes(**args))
+        scene = get_scene(args["path"], args["scene_id"], args.get("window_index", 0))
+        content = text(scene)
+        if args.get("include_frames"):
+            content.extend(scene_frames(scene))
+        return content
     if name in ("view_frame", "view_image", "view_contact_sheet"):
         return frames(name, args)
     if name in ("view_video", "listen_audio", "transcribe", "generate_speech"):

@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2026.12.16]** 新增本地镜头检测命令 `videoagent scenes`。在 Light Mode 中，可以让 [Pi](https://pi.dev/) 查看指定镜头并加入时间轴，无需切割原视频。
 - **[2026.12.15]** **Light Mode** 现已默认使用 **[Pi](https://pi.dev/)**。你可以用自然语言描述剪辑需求，预览效果并导出成片，原始素材保持不变。
 - **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有研究框架完整保留在 [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode)。
 
@@ -174,6 +175,17 @@ videoagent run --mode light --resume
 使用 `videoagent run --mode light --harness chat` 可切回原来的纯 Python 对话模式，不依赖 Node.js 和 FFmpeg。
 
 在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。命令行选项只覆盖当次运行。未指定模式的旧工作区默认走 Research；在已配置的 Research 工作区运行 `videoagent run --mode research` 即可切回。
+
+#### 查找和预览镜头
+
+在项目目录中运行 `videoagent scenes clip.mp4`，即可查看镜头编号和原片时间码。这条命令只需要 Python 包、FFmpeg（含 `scdet`）和 FFprobe，无需 API Key 或安装 Pi。
+
+```bash
+videoagent scenes clip.mp4 --threshold 10 --min-duration 1
+videoagent run --mode light --video clip.mp4 --prompt "检测切点，查看第二个镜头，只把这个镜头导出为 preview.mp4。"
+```
+
+Pi 通过 `detect_scenes` 和 `get_scene` 查找镜头、查看画面并选取片段。切点表示画面变化，不一定对应剧情场景切换。镜头边界缓存在 `.videoagent/memory/`，原片或检测参数变化时会重新计算。Pi 会将工具结果（包括按需提取的画面）发送给 OpenRouter。
 
 ### Research Mode
 

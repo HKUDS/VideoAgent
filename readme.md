@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2026.12.16]** Find shot boundaries locally with `videoagent scenes`. In Light Mode, ask [Pi](https://pi.dev/) to inspect a shot and add it to the timeline without splitting the source file.
 - **[2026.12.15]** **Light Mode** now uses **[Pi](https://pi.dev/)** by default. Describe your edits in plain language, preview the result, and export a new video without changing the original footage.
 - **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode).
 
@@ -272,6 +273,17 @@ Work in a dedicated project directory. Pi can read and edit workspace documents.
 For the original Python-only chat, run `videoagent run --mode light --harness chat`. This skips Node.js and FFmpeg.
 
 Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). The flag overrides the workspace for one run. Existing workspaces without a mode default to Research. Switch back with `videoagent run --mode research` in a configured Research workspace.
+
+#### Find and preview shots
+
+From your project directory, run `videoagent scenes clip.mp4` to list shot IDs and source timestamps. This command needs only the Python package, FFmpeg (with `scdet`) and FFprobe. It requires no API key or Pi installation.
+
+```bash
+videoagent scenes clip.mp4 --threshold 10 --min-duration 1
+videoagent run --mode light --video clip.mp4 --prompt "Find the cuts, inspect the second shot, and export just that shot as preview.mp4."
+```
+
+Pi uses `detect_scenes` and `get_scene` to inspect cuts and select clips. A cut marks a visual change, not necessarily a new story scene. Shot boundaries are cached in `.videoagent/memory/` and recomputed when the source or detection settings change. Pi sends tool results, including any requested frames, to OpenRouter.
 
 ### Research Mode
 
