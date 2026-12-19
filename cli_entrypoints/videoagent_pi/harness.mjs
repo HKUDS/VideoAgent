@@ -21,12 +21,13 @@ const path = str({ description: "Relative workspace path" });
 const range = { path, start: opt(num()), duration: opt(num()) };
 const position = { index: opt(int()), start: opt(num()), end: opt(num()) };
 const clip = obj({ path, start: opt(num()), end: opt(num()) });
+const aspect = oneOf(["16:9", "9:16", "1:1"]);
 const edit = obj({
   op: oneOf(["insert_clip", "remove_clip", "move_clip", "trim_clip", "split_clip",
-    "change_speed", "crop", "adjust_volume", "add_transition", "add_audio", "add_text", "add_subtitle"]),
+    "change_speed", "crop", "adjust_volume", "add_transition", "add_audio", "add_text", "add_subtitle", "set_aspect"]),
   ...position, path: opt(path), to: opt(int()), at: opt(num()), speed: opt(num()),
   x: opt(int()), y: opt(int()), width: opt(int()), height: opt(int()),
-  volume: opt(num()), duration: opt(num()), text: opt(str()),
+  volume: opt(num()), duration: opt(num()), text: opt(str()), aspect: opt(aspect),
 });
 const tools = [
   ["list_files", "List files and directories. Defaults to the workspace root.", { path: opt(path) }],
@@ -47,11 +48,11 @@ const tools = [
   ["listen_audio", "Ask about the soundtrack of a video or audio excerpt (up to 30s).", { ...range, question: str() }],
   ["transcribe", "Transcribe speech from a video or audio excerpt (up to 30s).", range],
   ["generate_speech", "Save narration to a new WAV file when requested.", { text: str() }],
-  ["create_timeline", "Create a new .timeline file. Clips use source start/end seconds.", { path, clips: arr(clip) }],
+  ["create_timeline", "Create a new .timeline file. Clips use source start/end seconds. aspect: 16:9 (default, 720p), 9:16 (1080x1920 vertical) or 1:1; crop clips to match or they are letterboxed.", { path, clips: arr(clip), aspect: opt(aspect) }],
   ["read_timeline", "Read the current timeline. Clip indices are zero-based.", { path }],
-  ["edit_timeline", "Apply edits in order, atomically. Use index for clip operations. insert_clip: path, optional index/start/end; move_clip: to index; trim_clip: source start/end; split_clip: source at; change_speed: speed 0.5-2; crop: x,y,width,height pixels; adjust_volume: volume 0-2; add_transition: duration to crossfade after index. Global: add_audio(path,start,volume); add_text/add_subtitle(text,start,end). Times in seconds.", { path, edits: arr(edit) }],
-  ["preview_timeline", "Export a new 360p MP4 preview for inspection.", { path, output: str() }],
-  ["render_video", "Export a new 720p MP4 from a timeline on request.", { path, output: str() }],
+  ["edit_timeline", "Apply edits in order, atomically. Use index for clip operations. insert_clip: path, optional index/start/end; move_clip: to index; trim_clip: source start/end; split_clip: source at; change_speed: speed 0.5-2; crop: x,y,width,height pixels; adjust_volume: volume 0-2; add_transition: duration to crossfade after index. Global: add_audio(path,start,volume); add_text/add_subtitle(text,start,end); set_aspect(aspect). Times in seconds.", { path, edits: arr(edit) }],
+  ["preview_timeline", "Export a new low-resolution MP4 preview (360p, or 360x640 vertical) for inspection.", { path, output: str() }],
+  ["render_video", "Export a new MP4 from a timeline on request: 1280x720, 1080x1920 for 9:16, 1080x1080 for 1:1.", { path, output: str() }],
 ];
 
 const media = new Set(["detect_scenes", "get_scene", "view_image", "view_frame", "view_contact_sheet",
