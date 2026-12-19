@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2026.12.20]** **Light Mode** 现已支持 Ollama、vLLM、LM Studio 等提供的 OpenAI 兼容接口，并可通过 `faster-whisper` 在本地转写语音。[#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** 新增本地镜头检测命令 `videoagent scenes`。在 Light Mode 中，可以让 [Pi](https://pi.dev/) 查看指定镜头并加入时间轴，无需切割原视频。
 - **[2026.12.15]** **Light Mode** 现已默认使用 **[Pi](https://pi.dev/)**。你可以用自然语言描述剪辑需求，预览效果并导出成片，原始素材保持不变。
 - **[2026.12.14]** 推出 **Light Mode**。仅需一个 [OpenRouter](https://openrouter.ai/) API Key，即可实现视频理解、语音转写与旁白合成，无需本地 GPU 或下载模型权重。原有研究框架完整保留在 [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode)。

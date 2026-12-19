@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2026.12.20]** **Light Mode** now supports OpenAI-compatible endpoints such as Ollama, vLLM, and LM Studio, plus local transcription with `faster-whisper`. [#20](https://github.com/HKUDS/VideoAgent/pull/20)
 - **[2026.12.16]** Find shot boundaries locally with `videoagent scenes`. In Light Mode, ask [Pi](https://pi.dev/) to inspect a shot and add it to the timeline without splitting the source file.
 - **[2026.12.15]** **Light Mode** now uses **[Pi](https://pi.dev/)** by default. Describe your edits in plain language, preview the result, and export a new video without changing the original footage.
 - **[2026.12.14]** Introducing **Light Mode**. Explore video understanding, transcription, and narration with a single [OpenRouter](https://openrouter.ai/) API key. No local GPU or model downloads required. The original framework remains available in [Research Mode](https://github.com/HKUDS/VideoAgent/tree/research-mode).
