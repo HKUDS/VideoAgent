@@ -42,9 +42,10 @@ def setup():
     return 0
 
 
-def run_pi(models, args):
-    if not os.environ.get("OPENROUTER_API_KEY", "").strip():
-        raise ValueError("Light mode requires OPENROUTER_API_KEY.")
+def run_pi(models, args, provider=None):
+    from videoagent_light import endpoint
+
+    base_url, api_key = endpoint(provider)
     if any(not isinstance(value, str) or not value.strip() for value in models.values()):
         raise ValueError("Expected non-empty model names and voice in the workspace config.")
     if args.prompt is not None and not args.prompt.strip():
@@ -57,6 +58,8 @@ def run_pi(models, args):
         raise ValueError("Run 'videoagent setup-pi' first, or use --harness chat for Python-only mode.")
     check_node()
     env = dict(os.environ, VA_PYTHON=sys.executable, VA_PI_DIR=str(SDK), VA_MODELS=json.dumps(models),
+               VA_BASE_URL=base_url, VA_API_KEY=api_key,
+               VA_PROVIDER=json.dumps({k: v for k, v in (provider or {}).items() if k != "api_key"}),
                VA_OPTIONS=json.dumps({"video": str(video) if args.video else None, "prompt": args.prompt,
                                       "resume": args.resume, "allowMedia": args.allow_media}))
     return subprocess.call(["node", str(ROOT / "harness.mjs")], env=env)

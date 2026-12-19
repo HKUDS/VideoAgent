@@ -9,6 +9,23 @@ models:
   speech: google/gemini-2.5-flash-tts
   voice: Kore
 
+# Light mode on local models instead of OpenRouter: any OpenAI-compatible server
+# (Ollama, vLLM, LM Studio). Uncomment and set models to names that server knows.
+# provider:
+#   name: Ollama
+#   base_url: http://127.0.0.1:11434/v1
+#   api_key: ollama              # local servers ignore it; or api_key_env: MY_KEY_VAR
+#   context_window: 65536        # the agent model's real window
+#   max_tokens: 6144
+#   request_params: {reasoning_effort: none}   # merged into every agent request
+#   video_input: frames          # the server takes images, not video: view_video samples frames
+#   audio_input: false           # no audio model: listen_audio returns transcript + loudness
+# models:
+#   agent: qwen3:8b
+#   video_understanding: qwen2.5vl:7b
+#   transcription: local:large-v3   # faster-whisper in-process (pip install faster-whisper)
+#   speech: none                    # disables generate_speech
+
 # Research mode
 llm:
   deepseek_api_key: ""

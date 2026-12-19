@@ -2,6 +2,7 @@
 
 import base64
 import os
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -11,6 +12,61 @@ from openai import APIConnectionError, APIError, APIStatusError, OpenAI
 
 
 BASE_URL = "https://openrouter.ai/api/v1"
+
+
+def endpoint(provider: dict | None = None) -> tuple[str, str]:
+    """Return (base_url, api_key) for Light mode.
+
+    Without a ``provider`` mapping this is OpenRouter with OPENROUTER_API_KEY, as before.
+    A ``provider`` mapping in config.yml points Light mode at any OpenAI-compatible server
+    instead (Ollama, vLLM, LM Studio, a proxy): ``base_url`` plus either a literal
+    ``api_key`` (local servers ignore it) or ``api_key_env``, the name of a variable to read.
+    """
+    if not provider:
+        key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+        if not key:
+            raise ValueError("Light mode requires OPENROUTER_API_KEY.")
+        return BASE_URL, key
+    if not isinstance(provider, dict):
+        raise ValueError("Expected a provider mapping in the workspace config.")
+    base = provider.get("base_url")
+    if not isinstance(base, str) or not base.startswith(("http://", "https://")):
+        raise ValueError("Expected provider.base_url to be an http(s) URL.")
+    name = provider.get("api_key_env")
+    if name:
+        key = os.environ.get(str(name), "").strip()
+        if not key:
+            raise ValueError(f"Light mode requires {name} for provider.base_url.")
+    else:
+        key = str(provider.get("api_key") or "local")
+    return base.rstrip("/"), key
+
+
+def local_transcription(model: str) -> str | None:
+    """``local:<size>`` selects faster-whisper in-process (e.g. local:large-v3); else None."""
+    return model[len("local:"):] or "large-v3" if isinstance(model, str) and model.startswith("local:") else None
+
+
+def transcribe_locally(path: Path, size: str) -> str:
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        raise ValueError("models.transcription local:* needs 'pip install faster-whisper'.") from None
+    try:
+        model = WhisperModel(size, device="auto", compute_type="default")
+    except Exception:  # no usable GPU runtime: fall back instead of failing the tool
+        model = WhisperModel(size, device="cpu", compute_type="int8")
+    # Decode with FFmpeg (already required) instead of faster-whisper's PyAV path, which breaks
+    # whenever PyAV changes its open() keywords (e.g. av>=16 dropped metadata_errors).
+    import numpy
+    pcm = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1",
+                          "-ar", "16000", "pipe:1"], capture_output=True, check=True, timeout=600).stdout
+    audio = numpy.frombuffer(pcm, numpy.int16).astype(numpy.float32) / 32768.0
+    segments, _info = model.transcribe(audio, vad_filter=True)
+    text = " ".join(segment.text.strip() for segment in segments).strip()
+    if not text:
+        raise ValueError("No speech found in this excerpt.")
+    return text
 VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm"}
 MAX_MEDIA_BYTES = 16 * 1024 * 1024
 SYSTEM = (
@@ -82,6 +138,11 @@ class LightSession:
         return answer
 
     def transcribe(self, path: Path) -> str:
+        size = local_transcription(self.models["transcription"])
+        if size:
+            text = transcribe_locally(path, size)
+            self.remember("Transcribe the attached audio.", text)
+            return text
         data = read_media(path, (".wav", ".mp3", ".m4a"))
         response = self.client.audio.transcriptions.create(
             model=self.models["transcription"], file=("audio" + path.suffix.lower(), data)
@@ -93,6 +154,8 @@ class LightSession:
         return text
 
     def speak(self, text: str) -> Path:
+        if self.models.get("speech", "").strip().lower() == "none":
+            raise ValueError("Speech generation is disabled in this workspace (models.speech: none).")
         response = self.client.audio.speech.create(
             model=self.models["speech"], voice=self.models["voice"], input=text, response_format="wav"
         )
@@ -148,14 +211,12 @@ def interact(session: LightSession, video: Path | None) -> None:
             print(error_message(exc), file=sys.stderr)
 
 
-def run_light(models: dict, video: Path | None, prompt: str | None) -> int:
-    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        raise ValueError("Light mode requires OPENROUTER_API_KEY.")
+def run_light(models: dict, video: Path | None, prompt: str | None, provider: dict | None = None) -> int:
+    base_url, api_key = endpoint(provider)
     for key in ("agent", "video_understanding", "transcription", "speech", "voice"):
         if not isinstance(models.get(key), str) or not models[key].strip():
             raise ValueError(f"Expected a non-empty models.{key} in the workspace config.")
-    with OpenAI(api_key=api_key, base_url=BASE_URL, timeout=120, max_retries=0) as client:
+    with OpenAI(api_key=api_key, base_url=base_url, timeout=120, max_retries=0) as client:
         session = LightSession(client, models)
         if prompt is None:
             interact(session, video)

@@ -111,16 +111,19 @@ def main(argv=None) -> int:
             if not isinstance(overrides, dict):
                 parser.error(f"Expected a models mapping in {CONFIG}.")
             models = {key: overrides.get(key, value) for key, value in defaults.items()}
+            provider = settings.get("provider")
+            if provider is not None and not isinstance(provider, dict):
+                parser.error(f"Expected a provider mapping in {CONFIG}.")
             harness = args.harness or settings.get("harness", "pi")
             if harness == "pi":
                 from videoagent_pi import run_pi
 
-                return run_pi(models, args)
+                return run_pi(models, args, provider)
             if harness != "chat" or args.resume or args.allow_media:
                 parser.error("Choose pi or chat. --resume and --allow-media require pi.")
             from videoagent_light import run_light
 
-            return run_light(models, args.video, args.prompt)
+            return run_light(models, args.video, args.prompt, provider)
         if args.video is not None or args.prompt is not None or args.resume or args.allow_media or args.harness:
             parser.error("Light options require --mode light.")
         missing = [str(path) for path in RESOURCES if path != Path("requirements-runtime.txt") and not path.is_file()]
