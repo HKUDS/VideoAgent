@@ -29,6 +29,7 @@
 
 ## 最新动态
 
+- **[2027.01.01]** **Light Mode** 加快了长视频九宫格预览的生成速度 [#22](https://github.com/HKUDS/VideoAgent/pull/22)，并支持竖屏（9:16）和方形（1:1）导出 [#21](https://github.com/HKUDS/VideoAgent/pull/21)。
 - **[2026.12.22]** **Light Mode** 现已支持视频语义检索。用自然语言在多段素材中查找画面，按参考镜头寻找相似片段，并将结果直接用于剪辑。
 - **[2026.12.21]** **Light Mode** 现已支持为镜头描述和带时间码的台词建立索引。搜索一句台词，即可定位对应片段并将其加入时间轴。
 - **[2026.12.20]** **Light Mode** 现已支持 Ollama、vLLM、LM Studio 等提供的 OpenAI 兼容接口，并可通过 `faster-whisper` 在本地转写语音。[#20](https://github.com/HKUDS/VideoAgent/pull/20)

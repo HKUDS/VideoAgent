@@ -33,6 +33,7 @@
 
 ## News
 
+- **[2027.01.01]** **Light Mode** now generates contact sheets faster for long videos [#22](https://github.com/HKUDS/VideoAgent/pull/22) and supports 9:16 and 1:1 exports [#21](https://github.com/HKUDS/VideoAgent/pull/21).
 - **[2026.12.22]** **Light Mode** now supports semantic video search. Find moments across your footage using natural language, discover similar shots, and turn search results into edits.
 - **[2026.12.21]** **Light Mode** can now index shot descriptions and timestamped transcripts. Search for a line of dialogue and add the matching clip to your timeline.
 - **[2026.12.20]** **Light Mode** now supports OpenAI-compatible endpoints such as Ollama, vLLM, and LM Studio, plus local transcription with `faster-whisper`. [#20](https://github.com/HKUDS/VideoAgent/pull/20)
