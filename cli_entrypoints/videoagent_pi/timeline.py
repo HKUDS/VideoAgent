@@ -48,7 +48,17 @@ class Track(Item):
     volume: float = Field(1, ge=0, le=2)
 
 
+# Output frame per aspect: (export, preview).
+DEFAULT_ASPECT = "16:9"
+SIZES = {
+    "16:9": ((1280, 720), (640, 360)),
+    "9:16": ((1080, 1920), (360, 640)),
+    "1:1": ((1080, 1080), (480, 480)),
+}
+
+
 class Timeline(Item):
+    aspect: Literal["16:9", "9:16", "1:1"] = DEFAULT_ASPECT
     clips: list[Clip] = Field(min_length=1, max_length=64)
     captions: list[Caption] = Field(default_factory=list, max_length=100)
     audio: list[Track] = Field(default_factory=list, max_length=8)
@@ -89,7 +99,9 @@ def index(value, length):
 def apply_edit(plan, edit, make_clip):
     op = edit["op"]
     clips = plan.clips
-    if op in ("add_text", "add_subtitle"):
+    if op == "set_aspect":
+        plan.aspect = edit["aspect"]
+    elif op in ("add_text", "add_subtitle"):
         plan.captions.append(Caption(kind=op, text=edit["text"], start=edit["start"], end=edit["end"]))
     elif op == "add_audio":
         plan.audio.append(Track(path=edit["path"], start=edit.get("start", 0), volume=edit.get("volume", 1)))
@@ -138,7 +150,7 @@ def timeline(name, args):
         return Clip(path=item["path"], start=item.get("start", 0), end=end)
 
     if name == "create_timeline":
-        plan = Timeline(clips=[make_clip(item) for item in args["clips"]])
+        plan = Timeline(clips=[make_clip(item) for item in args["clips"]], aspect=args.get("aspect", DEFAULT_ASPECT))
     else:
         if path.stat().st_size > 512_000:
             raise ValueError("Timeline exceeds 512 KB.")
@@ -151,7 +163,9 @@ def timeline(name, args):
     if name != "read_timeline":
         plan.validate_sources(info)
     if name in ("create_timeline", "edit_timeline"):
-        save(path, plan.model_dump_json(indent=2), replace=name == "edit_timeline")
+        # Older clients reject unknown fields. Preserve the original landscape format.
+        exclude = {"aspect"} if plan.aspect == DEFAULT_ASPECT else None
+        save(path, plan.model_dump_json(indent=2, exclude=exclude), replace=name == "edit_timeline")
     if name in ("preview_timeline", "render_video"):
         output = local(args["output"], {".mp4"})
         if output.exists():
@@ -168,7 +182,7 @@ def timeline(name, args):
 
 
 def render(plan, info, tmp, *, preview):
-    width, height = (640, 360) if preview else (1280, 720)
+    width, height = SIZES[plan.aspect][1 if preview else 0]
     inputs, graph = [], []
     elapsed = overlap = 0
     video, audio = "[v0]", "[a0]"
@@ -203,7 +217,7 @@ def render(plan, info, tmp, *, preview):
         (tmp / filename).write_text(caption.text, encoding="utf-8")
         subtitle = caption.kind == "add_subtitle"
         y = "h*0.88-th" if subtitle else "(h-th)/2"
-        size = height // (18 if subtitle else 12)
+        size = min(width, height) // (18 if subtitle else 12)
         graph.append(f"{video}drawtext=textfile={filename}:expansion=none:fontcolor=white:"
                      f"fontsize={size}:borderw=2:x=(w-tw)/2:y={y}:"
                      f"enable='between(t,{caption.start},{caption.end})'[title{i}]")
