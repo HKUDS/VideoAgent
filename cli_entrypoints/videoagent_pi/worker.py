@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -40,24 +41,48 @@ def scene_frames(scene):
     return samples
 
 
+def contact_sheet(path, video, duration):
+    # A longer soundtrack or a seek past the last frame leaves xstack without a cell.
+    duration = float(video.get("duration") or duration)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("No playable video duration.")
+    try:
+        interval = 1 / Fraction(video.get("r_frame_rate", "0"))
+    except (ValueError, ZeroDivisionError):
+        interval = 0
+    last = max(0, math.floor((duration - interval) * 1000) / 1000)
+    times = [min(round(i * duration / 9, 3), last) for i in range(9)]
+
+    # Seek independently and keep only one frame per input, even on long videos.
+    inputs = [arg for at in times for arg in ("-ss", str(at), "-threads", "1", *source(path))]
+    cells = ";".join(f"[{i}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,"
+                     "scale=320:180:force_original_aspect_ratio=decrease,"
+                     f"pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[c{i}]" for i in range(9))
+    layout = "|".join(f"{x * 320}_{y * 180}" for y in range(3) for x in range(3))
+    graph = cells + ";" + "".join(f"[c{i}]" for i in range(9)) + f"xstack=inputs=9:layout={layout}"
+    data = ffmpeg(*inputs, "-filter_complex", graph, "-frames:v", "1", "-f", "image2pipe",
+                  "-vcodec", "mjpeg", "pipe:1")
+    return [*text(f"{path} grid, row-major sample times in seconds: {times}"), image(data)]
+
+
 def frames(name, args):
     path = local(args["path"], IMAGE if name == "view_image" else VIDEO)
     seek = []
     description = str(path)
     filters = "scale='min(960,iw)':-2"
     if name != "view_image":
-        duration = probe(path)["duration"]
+        info = probe(path)
+        duration = info["duration"]
+        if name == "view_contact_sheet":
+            if not info["video"]:
+                raise ValueError("The file has no video stream.")
+            return contact_sheet(path, info["video"], duration)
         if duration <= 0:
             raise ValueError("No playable video duration.")
-        if name == "view_contact_sheet":
-            step = duration / 9
-            filters = f"fps=1/{step}:start_time=0,scale=320:-2,tile=3x3"
-            description += " grid, row-major sample times in seconds: " + str([round(i * step, 3) for i in range(9)])
-        else:
-            if not 0 <= args["at"] < duration:
-                raise ValueError("Frame timestamp outside video.")
-            seek = ["-ss", str(args["at"])]
-            description += f' at {args["at"]}s'
+        if not 0 <= args["at"] < duration:
+            raise ValueError("Frame timestamp outside video.")
+        seek = ["-ss", str(args["at"])]
+        description += f' at {args["at"]}s'
     data = ffmpeg(*seek, *source(path), "-vf", filters, "-frames:v", "1", "-f", "image2pipe",
                   "-vcodec", "mjpeg", "pipe:1")
     return [*text(description), image(data)]
