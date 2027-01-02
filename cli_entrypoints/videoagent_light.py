@@ -86,8 +86,8 @@ SYSTEM = (
     "If a follow-up needs new visual evidence, ask the user to attach the video again."
 )
 HELP = (
-    "Light mode | OpenRouter\n"
-    "/video PATH       Send an MP4 or WebM with the next question only\n"
+    "Light mode | Chat\n"
+    "/video PATH       Attach an MP4 or WebM to the next question only\n"
     "/transcribe PATH  Send a WAV, MP3 or M4A for transcription\n"
     "/speak TEXT       Save narration as a new WAV file\n"
     "/clear            Clear chat history and any pending video\n"
@@ -96,11 +96,17 @@ HELP = (
 )
 
 
-def read_media(path: Path, extensions) -> bytes:
+def validate_media(path: Path, extensions) -> None:
     if path.suffix.lower() not in extensions:
         raise ValueError(f"Expected one of: {', '.join(extensions)}.")
     if not path.is_file():
         raise ValueError(f"Not a regular file: {path}")
+    if not 0 < path.stat().st_size <= MAX_MEDIA_BYTES:
+        raise ValueError("Light mode requires a non-empty clip of at most 16 MiB. Trim the file first.")
+
+
+def read_media(path: Path, extensions) -> bytes:
+    validate_media(path, extensions)
     with path.open("rb") as stream:
         data = stream.read(MAX_MEDIA_BYTES + 1)
     if not data or len(data) > MAX_MEDIA_BYTES:
@@ -109,9 +115,10 @@ def read_media(path: Path, extensions) -> bytes:
 
 
 class LightSession:
-    def __init__(self, client: OpenAI, models: dict):
+    def __init__(self, client: OpenAI, models: dict, *, use_frames: bool = False):
         self.client = client
         self.models = models
+        self.use_frames = use_frames
         self.history = deque(maxlen=20)
 
     def remember(self, prompt: str, answer: str) -> None:
@@ -125,10 +132,16 @@ class LightSession:
         model = self.models["agent"]
         content = prompt
         if video is not None:
-            data = read_media(video, VIDEO_TYPES)
-            mime = VIDEO_TYPES[video.suffix.lower()]
-            url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
-            content = [{"type": "text", "text": prompt}, {"type": "video_url", "video_url": {"url": url}}]
+            if self.use_frames:
+                from videoagent_pi.vision import clip_frame_content
+
+                validate_media(video, VIDEO_TYPES)
+                content = clip_frame_content(video, prompt)
+            else:
+                data = read_media(video, VIDEO_TYPES)
+                mime = VIDEO_TYPES[video.suffix.lower()]
+                url = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+                content = [{"type": "text", "text": prompt}, {"type": "video_url", "video_url": {"url": url}}]
             model = self.models["video_understanding"]
         result = self.client.chat.completions.create(
             model=model,
@@ -242,7 +255,7 @@ def run_light(models: dict, video: Path | None, prompt: str | None, provider: di
         if not isinstance(models.get(key), str) or not models[key].strip():
             raise ValueError(f"Expected a non-empty models.{key} in the workspace config.")
     with OpenAI(api_key=api_key, base_url=base_url, timeout=120, max_retries=0) as client:
-        session = LightSession(client, models)
+        session = LightSession(client, models, use_frames=(provider or {}).get("video_input") == "frames")
         if prompt is None:
             interact(session, video)
         else:

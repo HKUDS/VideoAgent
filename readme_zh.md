@@ -176,9 +176,27 @@ videoagent run --mode light --resume
 
 建议在独立的项目目录中运行。Pi 可以读写工作区文档，提示词和工具结果会发送给 OpenRouter。`/video clip.mp4` 授权下一次提问分析指定视频；`--allow-media` 允许分析工作区内的素材和预览。会话中使用的画面和文本可能保存在本地。`/tools` 查看工具，`/transcribe audio.wav` 转写语音，`/speak 你好` 合成旁白，`/exit` 退出。
 
-使用 `videoagent run --mode light --harness chat` 可切回原来的纯 Python 对话模式，不依赖 Node.js 和 FFmpeg。
+使用 `videoagent run --mode light --harness chat` 可切换到无需 Node.js 的 Python 对话模式。直接发送视频时无需 FFmpeg。
 
 在新目录运行 `videoagent init --mode light`，或在已有工作区的 `environment/config/config.yml` 中设置 `mode: light`。模型可参考[配置模板](environment/config/config.example.yml)中的 `models` 修改。未指定模式时默认使用 **Workflow Mode**。运行 `videoagent run --mode workflow` 或 `videoagent run --mode light` 可临时切换模式，仅对本次运行生效。
+
+#### 用支持图片输入的模型分析视频
+
+以 [Infron 上的 GPT-4o mini](https://infron.ai/models/openai/gpt-4o-mini) 为例。在终端设置 `INFRON_API_KEY`，然后用以下内容替换 `environment/config/config.yml` 中顶层的 `provider` 和 `models` 配置。
+
+```yaml
+provider:
+  base_url: https://llm.onerouter.pro/v1
+  api_key_env: INFRON_API_KEY
+  video_input: frames
+models:
+  agent: openai/gpt-4o-mini
+  video_understanding: openai/gpt-4o-mini
+  transcription: local:base
+  speech: none
+```
+
+执行 `videoagent run --mode light --harness chat --video clip.mp4 --prompt "描述场景变化"`。启用 `video_input: frames` 后，程序使用 FFprobe 和 FFmpeg 在本地最多抽取 8 张 JPEG 图片。模型只收到这些图片和对话文本，无法听到音轨或看到采样间隔内的动作。片段仍限 16 MiB。本地转写需另装 `faster-whisper`。
 
 #### 查找和预览镜头
 

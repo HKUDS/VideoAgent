@@ -274,9 +274,27 @@ videoagent run --mode light --resume
 
 Work in a dedicated project directory. Pi can read and edit workspace documents. Prompts and tool results go to OpenRouter. Use `/video clip.mp4` to allow media analysis for the next question, or `--allow-media` for workspace media including previews. Sessions can retain frames and text locally. Use `/tools` to list tools, `/transcribe audio.wav` to transcribe speech, `/speak Hello` for narration and `/exit` to quit.
 
-For the original Python-only chat, run `videoagent run --mode light --harness chat`. This skips Node.js and FFmpeg.
+For Python chat without Node.js, run `videoagent run --mode light --harness chat`. Direct video input needs no FFmpeg.
 
 Use `videoagent init --mode light` in a new directory, or set `mode: light` in `environment/config/config.yml`. Customize `models` using the [template](environment/config/config.example.yml). Workspaces without a mode default to **Workflow Mode**. Use `videoagent run --mode workflow` or `videoagent run --mode light` to switch modes for one run.
+
+#### Chat with a model that accepts images
+
+For example, to use [GPT-4o mini on Infron](https://infron.ai/models/openai/gpt-4o-mini), set `INFRON_API_KEY` in your shell. In `environment/config/config.yml`, replace the top-level `provider` and `models` entries with the following.
+
+```yaml
+provider:
+  base_url: https://llm.onerouter.pro/v1
+  api_key_env: INFRON_API_KEY
+  video_input: frames
+models:
+  agent: openai/gpt-4o-mini
+  video_understanding: openai/gpt-4o-mini
+  transcription: local:base
+  speech: none
+```
+
+Run `videoagent run --mode light --harness chat --video clip.mp4 --prompt "Describe the scene changes."` With `video_input: frames`, FFprobe and FFmpeg sample up to eight JPEGs locally. Only these images and the conversation text go to the model. Audio and motion between samples are omitted. The 16 MiB clip limit still applies. Local transcription separately requires `faster-whisper`.
 
 #### Find and preview shots
 

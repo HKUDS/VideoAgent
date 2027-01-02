@@ -87,6 +87,46 @@ class Routing(unittest.TestCase):
         self.assertEqual(run.call_args.args[2], {"base_url": "http://127.0.0.1:11434/v1"})
         self.assertEqual(run.call_args.args[0]["agent"], "local-agent")
 
+    def test_chat_harness_respects_frame_input_and_forgets_images(self):
+        cli.CONFIG.parent.mkdir(parents=True)
+        cli.CONFIG.write_text("mode: light\nharness: chat\n"
+                              "provider: {base_url: 'https://gateway.example/v1', api_key_env: TEST_TOKEN, video_input: frames}\n"
+                              "models: {agent: org/chat, video_understanding: org/vision}\n")
+        Path("clip.mp4").write_bytes(b"video")
+        media = {"streams": [{"codec_type": "video", "duration": "2"}], "format": {"duration": "3"}}
+        with patch.dict(os.environ, {"TEST_TOKEN": "test-key"}), patch("videoagent_light.OpenAI") as factory, \
+                patch("videoagent_pi.workspace.run", return_value=json.dumps(media)), \
+                patch("videoagent_pi.vision.excerpt_frames", return_value=[b"a", b"b"]) as frames, \
+                patch("builtins.input", side_effect=["describe", "why?", "/exit"]):
+            create = factory.return_value.__enter__.return_value.chat.completions.create
+            create.side_effect = [reply("two shots"), reply("the color changes")]
+            self.assertEqual(cli.main(["run", "--video", "clip.mp4"]), 0)
+        frames.assert_called_once_with(Path("clip.mp4"), 0, 2)
+        first, second = [call.kwargs for call in create.call_args_list]
+        self.assertEqual(first["model"], "org/vision")
+        parts = first["messages"][-1]["content"]
+        self.assertIn("describe", parts[0]["text"])
+        self.assertEqual([p["type"] for p in parts], ["text", "image_url", "image_url"])
+        self.assertEqual(parts[1]["image_url"]["url"], "data:image/jpeg;base64,YQ==")
+        self.assertEqual(second["model"], "org/chat")
+        self.assertEqual(second["messages"][-3]["content"], "describe")
+        self.assertNotIn("base64", json.dumps(second))
+
+    def test_chat_frame_errors_do_not_fall_back_to_sending_the_clip(self):
+        path = Path("clip.mp4")
+        session = light.LightSession(MagicMock(), MODELS, use_frames=True)
+        path.write_bytes(b"video")
+        with patch("videoagent_pi.vision.probe", return_value={"video": {"duration": "2"}}), \
+                patch("videoagent_pi.vision.excerpt_frames", return_value=[]):
+            with self.assertRaisesRegex(ValueError, "No frames"):
+                session.ask("describe", path)
+        with path.open("wb") as stream:
+            stream.truncate(light.MAX_MEDIA_BYTES + 1)
+        with self.assertRaisesRegex(ValueError, "16 MiB"):
+            session.ask("describe", path)
+        session.client.chat.completions.create.assert_not_called()
+        self.assertFalse(session.history)
+
     def test_worker_uses_provider_endpoint(self):
         env = {"VA_API_KEY": "ollama", "VA_BASE_URL": "http://127.0.0.1:11434/v1", "VA_MODELS": "{}",
                "VA_PROVIDER": json.dumps(LOCAL)}
